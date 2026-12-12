@@ -1,0 +1,17 @@
+# Secrets live in ../.env (outside this repo); never add .env files here
+.env
+.env.*
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test run marker
+tests/.last-run

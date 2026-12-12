@@ -1,0 +1,248 @@
+{
+  "name": "Leads WF-00 test-intake",
+  "nodes": [
+    {
+      "id": "160ac159-94c2-53c8-9177-b904f85293b2",
+      "name": "Test Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-test-intake",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED:Clinic Test Webhook__",
+          "name": "Clinic Test Webhook"
+        }
+      },
+      "webhookId": "9dfdf2af-575a-5526-8ecf-61814a2f6c9a"
+    },
+    {
+      "id": "77819c4c-1239-588a-be74-7951e22174ed",
+      "name": "Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst b = $json.body || {}; const l = b.lead || b;\nreturn [{ json: { msg: { ...l, external_id: l.external_id || ('test:' + Date.now() + ':' + Math.random().toString(36).slice(2, 8)),\n  received_at: new Date().toISOString() } } }];\n"
+      }
+    },
+    {
+      "id": "73fc3046-427e-565a-8957-9dc63ac9fed6",
+      "name": "Known Lead?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_lookup($1, $2) as l",
+        "options": {
+          "queryReplacement": "={{ [$json.msg.email || null, $json.msg.phone || null] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    },
+    {
+      "id": "51d20341-be38-57b0-8bb6-d340d91352d5",
+      "name": "Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5fefb398-e78b-5fc5-9fff-bf71406440dc",
+              "leftValue": "={{ !!$json.l.lead_id && $('Normalize').first().json.msg.channel !== 'web_form' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d4c64c5a-ec68-53ed-91ea-e72c86a40a59",
+      "name": "Handle Reply",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        -80
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-05 handle-lead-reply__",
+          "cachedResultName": "Leads WF-05 handle-lead-reply"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "msg": "={{ $('Normalize').first().json.msg }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "msg",
+              "displayName": "msg",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "79954443-40d6-58a9-9d53-87f1028e7af1",
+      "name": "Process New Lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        80
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-04 process-new-lead__",
+          "cachedResultName": "Leads WF-04 process-new-lead"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead": "={{ $('Normalize').first().json.msg }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead",
+              "displayName": "lead",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Test Intake": {
+      "main": [
+        [
+          {
+            "node": "Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize": {
+      "main": [
+        [
+          {
+            "node": "Known Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Lead?": {
+      "main": [
+        [
+          {
+            "node": "Reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply?": {
+      "main": [
+        [
+          {
+            "node": "Handle Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process New Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "__WF:Leads WF-08 error-handler__"
+  }
+}

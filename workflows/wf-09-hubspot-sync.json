@@ -1,0 +1,918 @@
+{
+  "name": "Leads WF-09 hubspot-sync",
+  "nodes": [
+    {
+      "id": "1ab3d42f-e1d7-56f8-b0db-6bda1f2832ce",
+      "name": "When called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "lead_id",
+              "type": "string"
+            },
+            {
+              "name": "mode",
+              "type": "string"
+            },
+            {
+              "name": "note",
+              "type": "string"
+            },
+            {
+              "name": "followup_stage",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "13c33371-adba-545b-be00-7a67a9b5b339",
+      "name": "Payload",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_hubspot_payload($1::int, $2, $3, $4) as p",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, $json.mode || 'new', $json.note || null, $json.followup_stage || null] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    },
+    {
+      "id": "b774ef09-774a-5679-a9b8-6b81bb75d367",
+      "name": "Phone-only?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5150b7ab-158f-5cad-8c39-e72e1c2d98e9",
+              "leftValue": "={{ !$json.p.contact_req }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "53947a62-f247-5558-b8bd-ff3874710347",
+      "name": "Search By Phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.p.phone_search) }}"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "5a63a5a9-c599-5064-863d-15840ba62cbe",
+      "name": "Contact Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst p = $('Payload').first().json.p;\nlet req = p.contact_req;\nif (!req) {\n  const found = $json.results && $json.results[0] && $json.results[0].id;\n  req = found ? { method: 'PATCH', url: 'https://api.hubapi.com/crm/v3/objects/contacts/' + found, body: { properties: p.properties }, kind: 'patch' }\n              : { method: 'POST', url: 'https://api.hubapi.com/crm/v3/objects/contacts', body: { properties: p.properties }, kind: 'create' };\n}\nreturn [{ json: { req } }];\n"
+      }
+    },
+    {
+      "id": "992218ca-e311-5f55-bedf-e871e8a0a0d6",
+      "name": "Upsert Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "={{ $json.req.method }}",
+        "url": "={{ $json.req.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.req.body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "4a6f41da-927f-550d-8e27-511511b99427",
+      "name": "Contact Id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst id = ($json.results && $json.results[0] && $json.results[0].id) || $json.id;\nif (!id) throw new Error('HubSpot did not return a contact id: ' + JSON.stringify($json).slice(0, 300));\nreturn [{ json: { contact_id: String(id) } }];\n"
+      }
+    },
+    {
+      "id": "9caeaafb-75a3-5653-9324-b464970029d5",
+      "name": "Has Company?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7de9785d-465c-540b-b7a8-edcf6c1d24ee",
+              "leftValue": "={{ !!$('Payload').first().json.p.company }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d3fbf88c-3dcd-5b26-8944-37df4555b738",
+      "name": "Company Known?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        -160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "54f3adaa-d2aa-5bd8-a928-858fdeb62259",
+              "leftValue": "={{ !!$('Payload').first().json.p.company.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e9f43650-fa26-5ed1-9a82-dcbe9e849e65",
+      "name": "Find Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies/search",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Payload').first().json.p.company.search) }}"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "bfb47359-11ee-561d-967f-202c03fdf0bf",
+      "name": "Company Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "764f85f6-2853-5098-b6a8-9e740ca0bddf",
+              "leftValue": "={{ !!($json.results && $json.results.length) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "7679fc02-5623-52c5-b21e-d4239108f3c2",
+      "name": "Create Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Payload').first().json.p.company.create) }}"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "256e73d4-2809-50d5-b93c-71df6478e876",
+      "name": "Company Id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "\nconst p = $('Payload').first().json.p;\nconst id = ($json.results && $json.results[0] && $json.results[0].id) || ($json.properties && $json.id) || p.company.id;\nreturn [{ json: { company_id: String(id) } }];\n"
+      }
+    },
+    {
+      "id": "fbdfc62d-9430-52ce-8d32-b690b5cf75ec",
+      "name": "Associate Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        -160
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/contact/{{ $('Contact Id').first().json.contact_id }}/associations/default/company/{{ $('Company Id').first().json.company_id }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "7cf34e6b-c6c8-5a43-8c3d-19cc4e982758",
+      "name": "Link Company?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c7d5d1f9-b772-5e99-abaf-8f6dcf68099e",
+              "leftValue": "={{ $('Company Id').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "97c877a1-1906-5c45-b270-286772312037",
+      "name": "Has Note?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3080,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c947678b-4b34-5735-9868-6c03ada9c82c",
+              "leftValue": "={{ !!$('Payload').first().json.p.note }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ff5732b6-00b5-536f-8f24-774c94a6ac6d",
+      "name": "Add Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/notes",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ...$('Payload').first().json.p.note, associations: [{ to: { id: $('Contact Id').first().json.contact_id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] }) }}"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c89eebcb-11c8-5e1c-ab95-75be026e57fa",
+      "name": "Needs Deal?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3520,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6670ddf1-d35b-54ec-9a33-b71cec7cfbdb",
+              "leftValue": "={{ $('Payload').first().json.p.needs_deal === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0afc61a7-bda8-527b-a14a-4f08757164d2",
+      "name": "Create Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3740,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/deals",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ...$('Payload').first().json.p.deal, associations: [{ to: { id: $('Contact Id').first().json.contact_id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 3 }] }].concat($('Company Id').isExecuted ? [{ to: { id: $('Company Id').first().json.company_id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 5 }] }] : []) }) }}"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "213402e1-c73a-5f45-8319-ab0fea67e3c4",
+      "name": "Create Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3960,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/tasks",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { ...$('Payload').first().json.p.task.properties, ...($env.HUBSPOT_OWNER_ID ? { hubspot_owner_id: $env.HUBSPOT_OWNER_ID } : {}) }, associations: [{ to: { id: $('Contact Id').first().json.contact_id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 204 }] },{ to: { id: $('Create Deal').first().json.id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 216 }] }] }) }}"
+      },
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "__CRED:HubSpot Service Key account__",
+          "name": "HubSpot Service Key account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "93e2c10f-107a-5915-bf28-883b97300754",
+      "name": "Save Ids",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4180,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_set_hubspot($1::int, $2, $3, $4, $5, $6, $7, $8) as r",
+        "options": {
+          "queryReplacement": "={{ [$('Payload').first().json.p.lead_id, $('Contact Id').first().json.contact_id, $('Company Id').isExecuted ? $('Company Id').first().json.company_id : null, $('Create Deal').isExecuted ? String($('Create Deal').first().json.id) : null, $('Create Task').isExecuted ? String($('Create Task').first().json.id) : null, $('Payload').first().json.p.lifecycle_set, $env.HUBSPOT_PORTAL_ID, $env.HUBSPOT_UI_DOMAIN] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "811da509-d5bc-5f70-be04-0d4c65b993f7",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $json.r }];"
+      }
+    }
+  ],
+  "connections": {
+    "When called": {
+      "main": [
+        [
+          {
+            "node": "Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload": {
+      "main": [
+        [
+          {
+            "node": "Has Company?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Company?": {
+      "main": [
+        [
+          {
+            "node": "Company Known?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Phone-only?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Known?": {
+      "main": [
+        [
+          {
+            "node": "Company Id",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Company": {
+      "main": [
+        [
+          {
+            "node": "Company Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Found?": {
+      "main": [
+        [
+          {
+            "node": "Company Id",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Company": {
+      "main": [
+        [
+          {
+            "node": "Company Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Id": {
+      "main": [
+        [
+          {
+            "node": "Phone-only?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phone-only?": {
+      "main": [
+        [
+          {
+            "node": "Search By Phone",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Contact Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search By Phone": {
+      "main": [
+        [
+          {
+            "node": "Contact Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact Request": {
+      "main": [
+        [
+          {
+            "node": "Upsert Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Contact": {
+      "main": [
+        [
+          {
+            "node": "Contact Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact Id": {
+      "main": [
+        [
+          {
+            "node": "Link Company?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link Company?": {
+      "main": [
+        [
+          {
+            "node": "Associate Company",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has Note?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Associate Company": {
+      "main": [
+        [
+          {
+            "node": "Has Note?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Note?": {
+      "main": [
+        [
+          {
+            "node": "Add Note",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs Deal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Note": {
+      "main": [
+        [
+          {
+            "node": "Needs Deal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Deal?": {
+      "main": [
+        [
+          {
+            "node": "Create Deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Deal": {
+      "main": [
+        [
+          {
+            "node": "Create Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Task": {
+      "main": [
+        [
+          {
+            "node": "Save Ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Ids": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "__WF:Leads WF-08 error-handler__"
+  }
+}

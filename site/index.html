@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrightPath Digital · Get a growth plan</title>
+<meta name="description" content="Websites and ads that bring in customers. Tell us what you need and we'll reply within a minute.">
+<style>
+  :root { --ink: #0f172a; --muted: #5b6473; --line: #dfe3ea; --brand: #4f46e5; --brand-2: #7c3aed; --bg: #f7f7fb; --ok: #047857; --bad: #b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 32px 20px 60px; display: grid; grid-template-columns: 1fr 1.05fr; gap: 40px; align-items: start; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; gap: 24px; } }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+  .logo i { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, var(--brand), var(--brand-2)); display: inline-block; }
+  h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.12; margin: 28px 0 14px; letter-spacing: -.02em; }
+  h1 span { background: linear-gradient(90deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--muted); font-size: 17px; margin: 0 0 22px; }
+  ul.points { list-style: none; padding: 0; margin: 0 0 26px; display: grid; gap: 10px; }
+  ul.points li { display: flex; gap: 10px; }
+  ul.points li::before { content: "✓"; color: var(--brand); font-weight: 700; }
+  .proof { display: flex; gap: 24px; flex-wrap: wrap; color: var(--muted); font-size: 14px; }
+  .proof b { display: block; color: var(--ink); font-size: 22px; }
+  form { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 26px; box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+  form h2 { margin: 0 0 4px; font-size: 20px; }
+  form p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 13.5px; font-weight: 600; margin: 12px 0 5px; }
+  label small { font-weight: 400; color: var(--muted); }
+  input, select, textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: 3px solid #e0e7ff; border-color: var(--brand); }
+  textarea { min-height: 110px; resize: vertical; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  button { margin-top: 18px; width: 100%; border: 0; border-radius: 10px; padding: 13px; font: inherit; font-weight: 650; color: #fff; cursor: pointer;
+           background: linear-gradient(90deg, var(--brand), var(--brand-2)); }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { margin-top: 14px; font-size: 14.5px; display: none; padding: 10px 12px; border-radius: 10px; }
+  .msg.ok { display: block; background: #ecfdf5; color: var(--ok); }
+  .msg.bad { display: block; background: #fef2f2; color: var(--bad); }
+  .fine { font-size: 12.5px; color: var(--muted); margin-top: 12px; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding-bottom: 30px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section>
+    <div class="logo"><i></i> BrightPath Digital</div>
+    <h1>Websites and ads that <span>bring in customers</span>.</h1>
+    <p class="lead">Tell us what you're trying to grow. You'll get a personal reply within a minute, not a week.</p>
+    <ul class="points">
+      <li>Fast, mobile-first websites with WhatsApp and booking built in</li>
+      <li>Google, Meta and Instagram ads managed for leads, not likes</li>
+      <li>Packages from $1,000. Free 20-minute strategy call.</li>
+    </ul>
+    <div class="proof"><div><b>&lt; 60 s</b>first reply</div><div><b>4</b>clear packages</div><div><b>0</b>long-term lock-in</div></div>
+  </section>
+
+  <form id="leadForm" novalidate>
+    <h2>Get your growth plan</h2>
+    <p class="sub">Email or phone is enough. The more you share, the better our reply.</p>
+    <div class="row">
+      <div><label for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="120"></div>
+      <div><label for="company">Company</label><input id="company" name="company" autocomplete="organization" maxlength="120"></div>
+    </div>
+    <div class="row">
+      <div><label for="email">Work email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="200"></div>
+      <div><label for="phone">Phone / WhatsApp <small>with country code</small></label><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="+91 98765 43210"></div>
+    </div>
+    <label for="website">Company website <small>(optional)</small></label>
+    <input id="website" name="website" placeholder="yourcompany.com" maxlength="200">
+    <label for="message">What do you need?</label>
+    <textarea id="message" name="message" maxlength="2000" required placeholder="e.g. A new website and Google Ads for our dental clinic in Pune. We want more appointment bookings."></textarea>
+    <div class="row">
+      <div><label for="budget">Budget</label>
+        <select id="budget" name="budget"><option value="">Not sure yet</option><option>Under $1,000</option><option>$1,000 – $3,000</option>
+          <option>$3,000 – $5,000</option><option>$5,000 – $10,000</option><option>$10,000+</option></select></div>
+      <div><label for="timeline">Timeline</label>
+        <select id="timeline" name="timeline"><option value="">No fixed date</option><option>As soon as possible</option><option>This month</option>
+          <option>In 1–3 months</option><option>Just exploring</option></select></div>
+    </div>
+    <!-- honeypot: humans never see or fill this -->
+    <div class="hp" aria-hidden="true"><label for="fax_number">Fax number</label><input id="fax_number" name="fax_number" tabindex="-1" autocomplete="off"></div>
+    <button type="submit" id="submitBtn">Send, and get a reply in under a minute</button>
+    <div class="msg" id="msg" role="status"></div>
+    <p class="fine">We only use your details to reply to this enquiry. Reply STOP anytime and we won't contact you again.</p>
+  </form>
+</div>
+<footer>© BrightPath Digital (a demo business for an automation portfolio)</footer>
+
+<script>
+(function () {
+  var form = document.getElementById("leadForm"), btn = document.getElementById("submitBtn"), msg = document.getElementById("msg");
+  var started = Date.now();
+  var sid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+  function show(text, ok) { msg.textContent = text; msg.className = "msg " + (ok ? "ok" : "bad"); }
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var data = {};
+    new FormData(form).forEach(function (v, k) { data[k] = String(v).trim(); });
+    if (!data.email && !data.phone) return show("Please add your email or phone so we can reply.", false);
+    if (!data.message) return show("Please tell us briefly what you need.", false);
+    data.submission_id = sid; data.elapsed_ms = Date.now() - started;
+    btn.disabled = true; btn.textContent = "Sending…";
+    fetch("/webhook/lead-form", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, message: "Something went wrong. Please try again." }; }); })
+      .then(function (res) {
+        show(res.message || (res.ok ? "Thanks!" : "Please try again."), !!res.ok);
+        if (res.ok) { form.reset(); btn.textContent = "Sent ✓"; }
+        else { btn.disabled = false; btn.textContent = "Send, and get a reply in under a minute"; }
+      })
+      .catch(function () { show("Network error. Please try again.", false); btn.disabled = false; btn.textContent = "Send, and get a reply in under a minute"; });
+  });
+})();
+</script>
+</body>
+</html>

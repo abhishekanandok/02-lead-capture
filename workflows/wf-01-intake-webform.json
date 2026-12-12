@@ -1,0 +1,221 @@
+{
+  "name": "Leads WF-01 intake-webform",
+  "nodes": [
+    {
+      "id": "d4887818-93c2-559b-84d5-643caab10457",
+      "name": "Lead Form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-form",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "da7bc8d9-3127-52b0-8633-28c63d0a1117"
+    },
+    {
+      "id": "e6afa0c0-cd71-5cf8-bc86-532e844b3c23",
+      "name": "Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst b = $json.body || {}; const h = $json.headers || {};\nconst s = v => String(v ?? '').trim().slice(0, 2000);\nconst email = s(b.email).toLowerCase(); const phone = s(b.phone);\nconst ip = String(h['x-forwarded-for'] || h['x-real-ip'] || '').split(',')[0].trim() || 'unknown';\nlet reason = null;\nif (s(b.fax_number)) reason = 'honeypot';                                  // hidden field only bots fill\nelse if (!email && !phone) reason = 'email or phone required';\nelse if (email && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) reason = 'invalid email';\nelse if (!s(b.message)) reason = 'message required';\nelse if (Number(b.elapsed_ms || 0) > 0 && Number(b.elapsed_ms) < 2500) reason = 'too fast (bot)';\n// submission id from the page (protects against double clicks); fallback: hash of fields + minute\nlet h32 = 2166136261; const key = [email, phone, s(b.message), Math.floor(Date.now() / 60000)].join('|');\nfor (let i = 0; i < key.length; i++) { h32 ^= key.charCodeAt(i); h32 = Math.imul(h32, 16777619) >>> 0; }\nconst external_id = 'form:' + (s(b.submission_id).replace(/[^\\w-]/g, '').slice(0, 64) || h32.toString(16));\nreturn [{ json: { ip, valid: !reason, reason, lead: {\n  channel: 'web_form', name: s(b.name), email, phone, company: s(b.company), website: s(b.website),\n  message: s(b.message), budget: s(b.budget), timeline: s(b.timeline), external_id,\n  received_at: new Date().toISOString(), raw: { ...b, ip } } } }];\n"
+      }
+    },
+    {
+      "id": "937933ce-b9a0-518e-9820-b1d0a70864d0",
+      "name": "Gate (rate limit + log)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_form_gate($1, $2::boolean, $3) as g",
+        "options": {
+          "queryReplacement": "={{ [$json.ip, $json.valid, $json.reason] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "05b39f2f-df6e-511b-85b3-af1099796be6",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify((() => { const g = $json.g; const v = $('Validate').first().json; if (g.accept || v.reason === 'honeypot' || v.reason === 'too fast (bot)') return { ok: true, message: 'Thanks! We\\'ll get back to you within a minute.' }; if (g.reason === 'rate_limited') return { ok: false, message: 'Too many submissions. Please try again in a few minutes.' }; return { ok: false, message: 'Please check the form: ' + v.reason + '.' }; })()) }}",
+        "options": {
+          "responseCode": "={{ $json.g.accept || ['honeypot', 'too fast (bot)'].includes($('Validate').first().json.reason) ? 200 : ($json.g.reason === 'rate_limited' ? 429 : 400) }}"
+        }
+      }
+    },
+    {
+      "id": "e20af182-4915-5b2d-8d53-d4fa4fb5a3cc",
+      "name": "Accepted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e92a91c7-1224-566d-8055-d1b72bdd8a89",
+              "leftValue": "={{ $('Gate (rate limit + log)').first().json.g.accept }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "601e2f5e-4808-5748-ae85-935786359d14",
+      "name": "Process Lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -60
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-04 process-new-lead__",
+          "cachedResultName": "Leads WF-04 process-new-lead"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead": "={{ $('Validate').first().json.lead }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead",
+              "displayName": "lead",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lead Form": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Gate (rate limit + log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate (rate limit + log)": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond": {
+      "main": [
+        [
+          {
+            "node": "Accepted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted?": {
+      "main": [
+        [
+          {
+            "node": "Process Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "__WF:Leads WF-08 error-handler__"
+  }
+}

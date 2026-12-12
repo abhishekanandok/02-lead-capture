@@ -1,0 +1,12 @@
+# Imported into the main site block (~/n8n/caddy.d/forms.caddy → /etc/caddy/conf.d/).
+# Public lead form at /forms/ ; it POSTs to the n8n webhook /webhook/lead-form (same origin).
+redir /forms /forms/ 308
+handle_path /forms/* {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
+	}
+	root * /srv/forms
+	file_server
+}

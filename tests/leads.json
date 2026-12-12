@@ -1,0 +1,39 @@
+[
+  {"tag": "h1", "expect": "hot", "channel": "web_form", "name": "Priya Nair", "company": "SmileCare Dental", "email": "{{TEST_EMAIL:h1}}", "website": "smilecare.example",
+   "message": "Need a new website + Google Ads for my dental clinic, budget $3-5k, want to start this month", "budget": "$3,000 – $5,000", "timeline": "This month"},
+  {"tag": "h2", "expect": "hot", "channel": "email", "name": "Karan Shah", "company": "Shah Realty", "email": "{{TEST_EMAIL:h2}}", "website": "shahrealty.example",
+   "subject": "Meta ads for 3 residential projects", "message": "Hi, we're launching 3 residential projects in Pune and need Meta ads plus landing pages. Budget is around $8k for the first quarter. Can we start next week?"},
+  {"tag": "h3", "expect": "hot", "channel": "web_form", "name": "Dr. Ananya Rao", "company": "Rao Physio", "email": "{{TEST_EMAIL:h3}}", "phone": "+919000000103",
+   "message": "We run 2 physiotherapy centres in Bangalore. Want a website with online booking and Google Ads to fill weekday slots. We have about $4,000 and want to go live in 3 weeks.", "budget": "$3,000 – $5,000", "timeline": "As soon as possible"},
+  {"tag": "h4", "expect": "hot", "channel": "email", "name": "Meera Kapoor", "company": "Kapoor Interiors", "email": "{{TEST_EMAIL:h4}}",
+   "subject": "Full marketing setup", "message": "Looking for an agency to handle our website redesign, Instagram + Google ads and a CRM for leads. Budget 6-10k USD. Decision this month."},
+  {"tag": "h5", "expect": "hot", "channel": "web_form", "name": "Arjun Verma", "company": "FitForge Gyms", "email": "{{TEST_EMAIL:h5}}", "website": "fitforge.example",
+   "message": "Opening our 4th gym in January. Need Meta ads and a landing page for pre-sale memberships, starting ASAP. Budget $2,500/month plus ad spend.", "budget": "$1,000 – $3,000", "timeline": "As soon as possible"},
+
+  {"tag": "w1", "expect": "warm", "channel": "email", "name": "Rohan Mehta", "email": "{{TEST_EMAIL:w1}}", "subject": "Pricing",
+   "message": "Hi, just exploring prices for a website. What do you charge?"},
+  {"tag": "w2", "expect": "warm", "channel": "whatsapp", "name": "Imran", "phone": "+919000000202", "message": "Hi, do you do Instagram ads?"},
+  {"tag": "w3", "expect": "warm", "channel": "web_form", "name": "Sara Thomas", "company": "Thomas Bakery", "email": "{{TEST_EMAIL:w3}}",
+   "message": "Thinking about a website for our bakery in Kochi sometime next year. Not sure about budget yet.", "timeline": "In 1–3 months"},
+  {"tag": "w4", "expect": "warm", "channel": "email", "name": "Vikram Singh", "company": "VS Logistics", "email": "{{TEST_EMAIL:w4}}", "subject": "Google Ads question",
+   "message": "We tried Google Ads ourselves and wasted money. Can you manage it better? What would it cost roughly?"},
+  {"tag": "w5", "expect": "warm", "channel": "whatsapp", "name": "Neha", "phone": "+919000000205", "message": "Hello, I have a boutique, want more customers online. How do you work?"},
+
+  {"tag": "c1", "expect": "cold", "channel": "web_form", "name": "Student", "email": "{{TEST_EMAIL:c1}}",
+   "message": "I'm a student doing a project on digital marketing. Can you share how agencies price their services?", "budget": "Under $1,000", "timeline": "Just exploring"},
+  {"tag": "c2", "expect": "cold", "channel": "email", "name": "Rahul", "email": "{{TEST_EMAIL:c2}}", "subject": "Job application",
+   "message": "Hello sir, I am looking for a job as a graphic designer. Please find my portfolio attached."},
+  {"tag": "c3", "expect": "cold", "channel": "web_form", "name": "Deal Seeker", "email": "{{TEST_EMAIL:c3}}",
+   "message": "Need the cheapest possible website, max $200, someday.", "budget": "Under $1,000", "timeline": "Just exploring"},
+  {"tag": "c4", "expect": "cold", "channel": "email", "name": "SEO Pro Services", "email": "{{TEST_EMAIL:c4}}", "subject": "Boost your rankings",
+   "message": "Dear webmaster, we offer 500 high-DA backlinks for $49. Guaranteed page 1 on Google. Reply for our price list."},
+  {"tag": "c5", "expect": "cold", "channel": "whatsapp", "name": "", "phone": "+919000000305", "message": "hi"},
+
+  {"tag": "d1", "expect": "duplicate of h1", "channel": "web_form", "name": "Priya Nair", "company": "SmileCare Dental", "email": "{{TEST_EMAIL:h1}}",
+   "message": "Also interested in Instagram ads for the clinic. Same budget.", "duplicate_of": "h1"},
+  {"tag": "d2", "expect": "duplicate of w2", "channel": "whatsapp", "name": "Imran", "phone": "+919000000202", "message": "Hi, do you do Instagram ads?",
+   "duplicate_of": "w2", "same_external_id": true},
+
+  {"tag": "s1", "expect": "spam (dropped)", "channel": "web_form", "name": "Bot", "email": "bot@spam.example",
+   "message": "Buy cheap backlinks now", "fax_number": "123456", "spam": true}
+]

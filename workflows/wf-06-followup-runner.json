@@ -1,0 +1,763 @@
+{
+  "name": "Leads WF-06 followup-runner",
+  "nodes": [
+    {
+      "id": "997bab84-45d9-54bf-b097-0ee8289dee5f",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4be9c925-0720-5e58-8524-84ad50f3c208",
+      "name": "Claim Due Follow-ups",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select f from jsonb_array_elements(leads.fn_followups_claim($1, $2, $3)) f",
+        "options": {
+          "queryReplacement": "={{ [$env.BOOKING_URL || 'https://cal.com/brightpath-digital/strategy-call', $env.SENDER_NAME || 'The BrightPath team', $env.COMPANY_NAME || 'BrightPath Digital'] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "f587ebdb-b341-5d03-9e98-d5b9d93c311b",
+      "name": "Prepare Follow-up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst waOn = !!$env.LEADS_WA_PHONE_NUMBER_ID;\nreturn $input.all().map(i => {\n  const f = i.json.f;\n  let via = f.send_via;\n  if (via.startsWith('wa_') && !waOn) via = 'none';\n  return { json: { ...f, send_via: via } };\n});\n"
+      }
+    },
+    {
+      "id": "747a86ab-55aa-590c-9cb9-dedc365144bd",
+      "name": "Send Via",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 5,
+        "output": "={{ (i => i < 0 ? 4 : i)(['gmail_reply', 'gmail_send', 'wa_text', 'wa_template', 'none'].indexOf($json.send_via)) }}"
+      }
+    },
+    {
+      "id": "98dfd79d-6812-52a5-aae7-102a899e4652",
+      "name": "Gmail Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        900,
+        -240
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $json.email_message_id }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $env.SENDER_NAME }}",
+          "replyTo": "={{ $env.LEADS_INBOX_ADDRESS }}",
+          "replyToSenderOnly": true
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED:Gmail account__",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "34e5cb29-9cc1-5858-8ec4-24eae8517274",
+      "name": "Gmail Send",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        900,
+        -120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $env.SENDER_NAME }}",
+          "replyTo": "={{ $env.LEADS_INBOX_ADDRESS }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED:Gmail account__",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3fe73372-3006-54e9-bb16-29a9db2700ec",
+      "name": "WhatsApp Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.WA_GRAPH_VERSION || 'v23.0' }}/{{ $env.LEADS_WA_PHONE_NUMBER_ID }}/messages",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.wa_to, type: 'text', text: { preview_url: false, body: $json.body } }) }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "__CRED:WhatsApp account__",
+          "name": "WhatsApp account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "71dc9459-49e1-5842-a5ac-35af08eba912",
+      "name": "WhatsApp Template",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.WA_GRAPH_VERSION || 'v23.0' }}/{{ $env.LEADS_WA_PHONE_NUMBER_ID }}/messages",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.wa_to, type: 'template', template: { name: $env.LEADS_WA_TEMPLATE || 'lead_followup', language: { code: $env.LEADS_WA_TEMPLATE_LANG || 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: $json.first_name || 'there' }, { type: 'text', text: $json.topic || 'your enquiry' }] }] } }) }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "__CRED:WhatsApp account__",
+          "name": "WhatsApp account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3ff2cbb7-cbca-5309-879f-55818bb59018",
+      "name": "No Channel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: { error: 'no channel available to reply (no email, WhatsApp disabled)', skipped: true } }));"
+      }
+    },
+    {
+      "id": "1a9b7446-34a7-583c-8845-c696795edba7",
+      "name": "Send Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst src = $('Prepare Follow-up').item.json;\nconst j = $json;\nconst err = j.error ? (typeof j.error === 'string' ? j.error : (j.error.message || JSON.stringify(j.error))) : null;\nconst extId = j.id || (j.messages && j.messages[0] && j.messages[0].id) || null;\nreturn { json: { ...src, sent_ok: !err && !!extId, external_id: extId, thread_id: j.threadId || null,\n                  send_error: err, skipped: !!j.skipped,\n                  sent_channel: String(src.send_via).startsWith('gmail') ? 'email' : 'whatsapp' } };\n",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "b3181923-20aa-5f09-8433-ecacfecc56a4",
+      "name": "Record Follow-up",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1380,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_followup_result($1::int, $2::boolean, $3, $4, $5) as r",
+        "options": {
+          "queryReplacement": "={{ [$json.followup_id, $json.sent_ok, $json.body, $json.external_id, $json.send_error] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "f7e7f790-0caf-50ba-a0d8-9b1b5b498925",
+      "name": "Sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a2ffdc2c-63de-522f-a3c6-2092935cf5f4",
+              "leftValue": "={{ !!$json.r.followup_stage }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "236b6985-ea6e-58a2-8f9e-d9033d73f0fc",
+      "name": "Update HubSpot Stage",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1820,
+        -60
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-09 hubspot-sync__",
+          "cachedResultName": "Leads WF-09 hubspot-sync"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.r.lead_id }}",
+            "mode": "followup",
+            "note": "",
+            "followup_stage": "={{ $json.r.followup_stage }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "followup_stage",
+              "displayName": "followup_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "99b31ab3-2b2d-5b03-9696-447a97b2afba",
+      "name": "HubSpot Retry Due",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select (x->>'lead_id')::int as lead_id from jsonb_array_elements(leads.fn_hubspot_retry_due()) x",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "d4d4b6af-cabc-523e-9ec5-41faf901f8c0",
+      "name": "Retry HubSpot Sync",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-09 hubspot-sync__",
+          "cachedResultName": "Leads WF-09 hubspot-sync"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "mode": "retry",
+            "note": "",
+            "followup_stage": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "followup_stage",
+              "displayName": "followup_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "553f0198-5f19-5c8a-b541-2afb2b1783ac",
+      "name": "Retry Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst src = $('HubSpot Retry Due').item.json;\nreturn { json: { lead_id: src.lead_id, ok: !!$json.contact_id, error: $json.contact_id ? null : JSON.stringify($json.error || $json).slice(0, 300) } };\n",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "bb9a3bc3-4e5d-544d-a631-b6e9fb645ba0",
+      "name": "Still Failing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9bfa0dab-da64-5880-8ab8-0aa01312dd32",
+              "leftValue": "={{ !$json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "55d8cca4-9cfa-55b5-bff9-800260195233",
+      "name": "Count Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        380
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_hubspot_failed($1::int, $2)",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, $json.error] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Send Via": {
+      "main": [
+        [
+          {
+            "node": "Gmail Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp Template",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Send": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Text": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Template": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Channel": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Claim Due Follow-ups",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HubSpot Retry Due",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Due Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Prepare Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Send Via",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Result": {
+      "main": [
+        [
+          {
+            "node": "Record Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [
+          {
+            "node": "Update HubSpot Stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Retry Due": {
+      "main": [
+        [
+          {
+            "node": "Retry HubSpot Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry HubSpot Sync": {
+      "main": [
+        [
+          {
+            "node": "Retry Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Result": {
+      "main": [
+        [
+          {
+            "node": "Still Failing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still Failing?": {
+      "main": [
+        [
+          {
+            "node": "Count Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "__WF:Leads WF-08 error-handler__"
+  }
+}

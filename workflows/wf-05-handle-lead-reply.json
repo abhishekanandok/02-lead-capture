@@ -1,0 +1,847 @@
+{
+  "name": "Leads WF-05 handle-lead-reply",
+  "nodes": [
+    {
+      "id": "4db0dadd-26c8-5683-89e8-a97ab7835804",
+      "name": "When called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "msg",
+              "type": "object"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b0e559ee-1e99-581c-bd20-5e263a32926d",
+      "name": "Reply Intake",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_reply_intake($1::jsonb || jsonb_build_object('exec_id', $2::text)) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.msg || {}), $execution.id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "0413afa7-a7cd-5b0e-ac5d-b1d8b279a40a",
+      "name": "Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ({ converse: 0, unsubscribe: 1 })[$json.r.action] ?? 2 }}"
+      }
+    },
+    {
+      "id": "8acea7c4-2fb9-594a-a64e-544720404374",
+      "name": "Build Conversation Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "\nconst ENV = {\n  company: $env.COMPANY_NAME || 'BrightPath Digital',\n  sender: $env.SENDER_NAME || 'The BrightPath team',\n  booking: $env.BOOKING_URL || 'https://cal.com/brightpath-digital/strategy-call',\n  model: $env.OPENAI_MODEL || 'gpt-5.4-nano',\n};\nfunction render(tpl, vals) {\n  return tpl.replace(/\\{\\{(\\w+)\\}\\}/g, (_, k) => (vals[k] === undefined || vals[k] === null || vals[k] === '' ? '—' : String(vals[k])));\n}\nfunction oai(system, user, schemaName, schema, temperature) {\n  return { model: ENV.model, temperature, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],\n           response_format: { type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } } };\n}\nfunction parseOai(j) {\n  try { return JSON.parse(j.choices[0].message.content); } catch (e) { return null; }\n}\nconst str = { type: 'string' };\nconst strArr = { type: 'array', items: { type: 'string' } };\nfunction obj(props) { return { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props }; }\nconst TPL = \"You are {{sender_name}} from {{company_name}}, continuing a conversation with a lead who replied. Return ONLY the JSON object required by the schema.\\n\\n# Business facts (the only things you may claim)\\n{{business}}\\n\\n# Lead\\nName: {{name}}  Company: {{company}}  Channel: {{channel}}\\nTier: {{tier}}. Wants: {{intent}}. Budget: {{budget}}. Timeline: {{timeline}}.\\n\\n# Conversation so far (oldest first; \\\"us\\\" = you)\\n{{history}}\\n\\n# Their latest message\\n\\\"\\\"\\\"\\n{{message}}\\n\\\"\\\"\\\"\\n\\n# Goal\\n1. Answer their question briefly, using only the business facts. If you don't know, say the team will confirm on the call.\\n2. Ask at most ONE qualifying question about whatever is still unknown: main goal, budget range, timeline or decision-maker.\\n3. Once you know their need plus either budget or timeline (or they ask to talk), offer the free 20-minute call: {{booking_url}}\\n\\n# Rules\\n- Same language and script as the lead. Under 80 words. Friendly and specific. Don't repeat earlier messages.\\n- Never invent prices, results or availability. Never say you are an AI.\\n- Email: start with \\\"Hi <first name>,\\\" and sign off \\\"{{sender_name}}\\\". WhatsApp: no sign-off.\\n\\n# Status\\nSet `status_hint`:\\n- \\\"booked\\\": they said they booked or confirmed a call time\\n- \\\"not_interested\\\": they clearly declined (not a STOP; those are handled before you)\\n- \\\"engaged\\\": otherwise\\n`note`: one line for the CRM summarising what they said (in English).\\n\";\nconst BUSINESS = \"# {{company_name}}: facts the AI may use (and nothing else)\\n\\n{{company_name}} is a digital marketing agency for small and mid-sized businesses (clinics, real estate, local services, coaches, e-commerce). Remote-first, working with clients in India, the US, the UK and the UAE.\\n\\n## Packages (USD)\\n- **Starter Website:** $1,000\\u2013$2,000. 5\\u20137 page responsive website, basic SEO, contact form and WhatsApp button. About 2\\u20133 weeks.\\n- **Growth Website + Ads:** $3,000\\u2013$5,000. Website plus Google Ads or Meta Ads setup and 1 month of management, plus conversion tracking. About 3\\u20134 weeks to launch.\\n- **Performance Marketing retainer:** from $1,500/month plus ad spend. Google, Meta and Instagram ads, landing pages and monthly reporting.\\n- **Full Growth Partner:** $6,000\\u2013$10,000. Website, ads, CRM and automation setup, plus 3 months of optimisation.\\n\\n## Good to know\\n- The first call is a free 20-minute strategy call: {{booking_url}}\\n- Ad spend is paid by the client directly to Google or Meta. It is separate from our fees.\\n- We don't do: print, TV or radio ads, app development, influencer management, or guaranteed rankings or results.\\n- Payment: 50% upfront and 50% on launch for projects; retainers are monthly.\\n- Typical reply time from the team: within 1 business day; this assistant replies instantly.\\n\";\n\nconst r = $json.r; const s = r.score_json || {};\nconst vals = { company_name: ENV.company, booking_url: ENV.booking, sender_name: ENV.sender };\nconst history = (r.history || []).map(m => `${m.role}: ${String(m.body || '').slice(0, 600)}`).join('\\n');\nconst ch = $('When called').first().json.msg.channel === 'whatsapp' ? 'whatsapp' : 'email';\nconst sys = render(TPL, { ...vals, business: render(BUSINESS, vals), name: r.name, company: r.company, channel: ch,\n  tier: r.tier, intent: s.intent, budget: r.budget || s.budget_signal, timeline: r.timeline || s.urgency, history, message: r.message });\nreturn [{ json: { req: oai(sys, 'Write your reply now.', 'conversation_reply',\n  obj({ reply: str, status_hint: { type: 'string', enum: ['engaged', 'booked', 'not_interested'] }, note: str }), 0.3) } }];\n"
+      }
+    },
+    {
+      "id": "a3d852d0-92cc-5012-898f-8baf7ad776ce",
+      "name": "Converse",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.req) }}"
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "__CRED:OpenAI__",
+          "name": "OpenAI"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e053ebc1-b846-5b62-b1a9-7bc89905a06b",
+      "name": "Compose",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "\nconst ENV = {\n  company: $env.COMPANY_NAME || 'BrightPath Digital',\n  sender: $env.SENDER_NAME || 'The BrightPath team',\n  booking: $env.BOOKING_URL || 'https://cal.com/brightpath-digital/strategy-call',\n  model: $env.OPENAI_MODEL || 'gpt-5.4-nano',\n};\nfunction render(tpl, vals) {\n  return tpl.replace(/\\{\\{(\\w+)\\}\\}/g, (_, k) => (vals[k] === undefined || vals[k] === null || vals[k] === '' ? '—' : String(vals[k])));\n}\nfunction oai(system, user, schemaName, schema, temperature) {\n  return { model: ENV.model, temperature, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],\n           response_format: { type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } } };\n}\nfunction parseOai(j) {\n  try { return JSON.parse(j.choices[0].message.content); } catch (e) { return null; }\n}\nconst str = { type: 'string' };\nconst strArr = { type: 'array', items: { type: 'string' } };\nfunction obj(props) { return { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props }; }\n\nfunction sendVia(L) {\n  const waOn = !!$env.LEADS_WA_PHONE_NUMBER_ID;\n  if (L.channel_in === 'whatsapp' || (L.channel === 'whatsapp' && !L.email)) return waOn && L.wa_to ? 'wa_text' : 'none';\n  if (L.email && L.email_message_id && (L.channel_in || L.channel) === 'email') return 'gmail_reply';\n  if (L.email) return 'gmail_send';\n  if (L.wa_to) return waOn ? (L.in_wa_window ? 'wa_text' : 'wa_template') : 'none';\n  return 'none';\n}\n\nconst r = $('Reply Intake').first().json.r; const m = $('When called').first().json.msg;\nconst lead = { ...r, channel_in: m.channel, email_message_id: m.email_message_id || r.email_message_id };\nconst subj = m.subject ? (m.subject.startsWith('Re:') ? m.subject : 'Re: ' + m.subject) : ('Re: ' + (r.email_subject || 'Your enquiry with ' + ENV.company));\n\nconst out = parseOai($json) || {};\nconst body = (out.reply || `Thanks ${r.first_name || ''}! ${ENV.sender} from our team will get back to you shortly. If it's easier, grab a time here: ${ENV.booking}`).trim();\nconst hint = out.status_hint || 'engaged';\nreturn [{ json: { ...lead, send_via: sendVia(lead), subject: subj, body, new_status: hint === 'booked' ? 'booked' : (hint === 'not_interested' ? 'closed' : null),\n  hubspot_note: `<b>Lead replied (${m.channel}):</b> ${String(r.message || '').slice(0, 1000)}<br><b>AI replied:</b> ${body}<br><b>Note:</b> ${out.note || '-'}` } }];\n"
+      }
+    },
+    {
+      "id": "3841d0c9-02cf-59c3-8d9d-595d341597b9",
+      "name": "Compose Opt-out",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "jsCode": "\nconst ENV = {\n  company: $env.COMPANY_NAME || 'BrightPath Digital',\n  sender: $env.SENDER_NAME || 'The BrightPath team',\n  booking: $env.BOOKING_URL || 'https://cal.com/brightpath-digital/strategy-call',\n  model: $env.OPENAI_MODEL || 'gpt-5.4-nano',\n};\nfunction render(tpl, vals) {\n  return tpl.replace(/\\{\\{(\\w+)\\}\\}/g, (_, k) => (vals[k] === undefined || vals[k] === null || vals[k] === '' ? '—' : String(vals[k])));\n}\nfunction oai(system, user, schemaName, schema, temperature) {\n  return { model: ENV.model, temperature, messages: [{ role: 'system', content: system }, { role: 'user', content: user }],\n           response_format: { type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } } };\n}\nfunction parseOai(j) {\n  try { return JSON.parse(j.choices[0].message.content); } catch (e) { return null; }\n}\nconst str = { type: 'string' };\nconst strArr = { type: 'array', items: { type: 'string' } };\nfunction obj(props) { return { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props }; }\n\nfunction sendVia(L) {\n  const waOn = !!$env.LEADS_WA_PHONE_NUMBER_ID;\n  if (L.channel_in === 'whatsapp' || (L.channel === 'whatsapp' && !L.email)) return waOn && L.wa_to ? 'wa_text' : 'none';\n  if (L.email && L.email_message_id && (L.channel_in || L.channel) === 'email') return 'gmail_reply';\n  if (L.email) return 'gmail_send';\n  if (L.wa_to) return waOn ? (L.in_wa_window ? 'wa_text' : 'wa_template') : 'none';\n  return 'none';\n}\n\nconst r = $('Reply Intake').first().json.r; const m = $('When called').first().json.msg;\nconst lead = { ...r, channel_in: m.channel, email_message_id: m.email_message_id || r.email_message_id };\nconst subj = m.subject ? (m.subject.startsWith('Re:') ? m.subject : 'Re: ' + m.subject) : ('Re: ' + (r.email_subject || 'Your enquiry with ' + ENV.company));\n\nconst body = m.channel === 'whatsapp' ? \"You're unsubscribed. We won't message you again. Thanks!\"\n  : `Hi ${r.first_name || 'there'},\\n\\nYou're unsubscribed. We won't contact you again. If that was a mistake, just reply.\\n\\n${ENV.sender}\\n${ENV.company}`;\nreturn [{ json: { ...lead, send_via: sendVia(lead), subject: subj, body, new_status: null,\n  hubspot_note: `<b>Lead unsubscribed</b> via ${m.channel}: \"${String(r.message || '').slice(0, 200)}\". No further messages will be sent.` } }];\n"
+      }
+    },
+    {
+      "id": "15f56f90-7668-5379-b239-46d6d5a96126",
+      "name": "Send Via",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 5,
+        "output": "={{ (i => i < 0 ? 4 : i)(['gmail_reply', 'gmail_send', 'wa_text', 'wa_template', 'none'].indexOf($json.send_via)) }}"
+      }
+    },
+    {
+      "id": "d264ef4f-4bba-5cdc-bde6-ce24f89570e5",
+      "name": "Gmail Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1560,
+        -240
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $json.email_message_id }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $env.SENDER_NAME }}",
+          "replyTo": "={{ $env.LEADS_INBOX_ADDRESS }}",
+          "replyToSenderOnly": true
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED:Gmail account__",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "59ac9d99-5b42-5b06-be98-a17dd6188c0a",
+      "name": "Gmail Send",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1560,
+        -120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $env.SENDER_NAME }}",
+          "replyTo": "={{ $env.LEADS_INBOX_ADDRESS }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED:Gmail account__",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5ff1b716-5cb6-53d9-8b8e-748421c68c19",
+      "name": "WhatsApp Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.WA_GRAPH_VERSION || 'v23.0' }}/{{ $env.LEADS_WA_PHONE_NUMBER_ID }}/messages",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.wa_to, type: 'text', text: { preview_url: false, body: $json.body } }) }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "__CRED:WhatsApp account__",
+          "name": "WhatsApp account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b5f2c492-0950-5319-81f3-856b4fa31fc1",
+      "name": "WhatsApp Template",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.WA_GRAPH_VERSION || 'v23.0' }}/{{ $env.LEADS_WA_PHONE_NUMBER_ID }}/messages",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.wa_to, type: 'template', template: { name: $env.LEADS_WA_TEMPLATE || 'lead_followup', language: { code: $env.LEADS_WA_TEMPLATE_LANG || 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: $json.first_name || 'there' }, { type: 'text', text: $json.topic || 'your enquiry' }] }] } }) }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "__CRED:WhatsApp account__",
+          "name": "WhatsApp account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c2fbb1c0-a639-52ad-a443-eade06d1900c",
+      "name": "No Channel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: { error: 'no channel available to reply (no email, WhatsApp disabled)', skipped: true } }));"
+      }
+    },
+    {
+      "id": "eb6791b2-67d0-5188-aa3e-90b59f2caf1f",
+      "name": "Send Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst src = $('Compose').isExecuted ? $('Compose').item.json : $('Compose Opt-out').item.json;\nconst j = $json;\nconst err = j.error ? (typeof j.error === 'string' ? j.error : (j.error.message || JSON.stringify(j.error))) : null;\nconst extId = j.id || (j.messages && j.messages[0] && j.messages[0].id) || null;\nreturn { json: { ...src, sent_ok: !err && !!extId, external_id: extId, thread_id: j.threadId || null,\n                  send_error: err, skipped: !!j.skipped,\n                  sent_channel: String(src.send_via).startsWith('gmail') ? 'email' : 'whatsapp' } };\n",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "94563388-14a9-50d1-948f-60ddd3faab6a",
+      "name": "Sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e9018980-6dc6-5476-9331-38df672efc4f",
+              "leftValue": "={{ $json.sent_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ec8f1e63-ffac-5008-a33d-41fade239a6d",
+      "name": "Record Reply",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2260,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_record_outbound($1::int, $2, $3, $4, $5) as o",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, $json.sent_channel, $json.body, $json.external_id, $json.thread_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "c5b16fc6-e1dd-5f87-8eea-406d396b3c9b",
+      "name": "Log Send Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2260,
+        100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_log('handle-lead-reply', 'error', $1::int, 'reply failed', $2::jsonb)",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, JSON.stringify({ send_via: $json.send_via, error: $json.send_error })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    },
+    {
+      "id": "2f2de531-340c-5ffa-aa94-22ffcf606979",
+      "name": "Update Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_set_status($1::int, $2, 'ai conversation') as l",
+        "options": {
+          "queryReplacement": "={{ [$('Send Result').first().json.lead_id, $('Send Result').first().json.new_status || 'keep'] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "ed57b2cc-2b59-5a93-89aa-162c14e78c77",
+      "name": "Sync HubSpot",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2700,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-09 hubspot-sync__",
+          "cachedResultName": "Leads WF-09 hubspot-sync"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $('Send Result').first().json.lead_id }}",
+            "mode": "reply",
+            "note": "={{ $('Send Result').first().json.hubspot_note }}",
+            "followup_stage": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "followup_stage",
+              "displayName": "followup_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "eef138df-15f8-502c-a7da-7aa0e7bf8db1",
+      "name": "After Sync",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2920,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst ok = !!$json.contact_id;\nreturn [{ json: { hubspot_ok: ok, error: ok ? null : JSON.stringify($json.error || $json).slice(0, 300) } }];\n"
+      }
+    },
+    {
+      "id": "fd4274dd-f8cb-58f8-b1d9-c2c167c503c8",
+      "name": "HubSpot Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3140,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6682585d-69d5-5187-a081-8292b4a8474c",
+              "leftValue": "={{ !$json.hubspot_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0dc95626-8804-5b51-bb74-b73e4f32e3a6",
+      "name": "Mark HubSpot Pending",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3360,
+        80
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_hubspot_failed($1::int, $2)",
+        "options": {
+          "queryReplacement": "={{ [$('Send Result').first().json.lead_id, $json.error] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Send Via": {
+      "main": [
+        [
+          {
+            "node": "Gmail Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp Template",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Send": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Text": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Template": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Channel": {
+      "main": [
+        [
+          {
+            "node": "Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When called": {
+      "main": [
+        [
+          {
+            "node": "Reply Intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Intake": {
+      "main": [
+        [
+          {
+            "node": "Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action": {
+      "main": [
+        [
+          {
+            "node": "Build Conversation Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compose Opt-out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Conversation Request": {
+      "main": [
+        [
+          {
+            "node": "Converse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Converse": {
+      "main": [
+        [
+          {
+            "node": "Compose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose": {
+      "main": [
+        [
+          {
+            "node": "Send Via",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose Opt-out": {
+      "main": [
+        [
+          {
+            "node": "Send Via",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Result": {
+      "main": [
+        [
+          {
+            "node": "Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [
+          {
+            "node": "Record Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Send Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Reply": {
+      "main": [
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Send Failure": {
+      "main": [
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status": {
+      "main": [
+        [
+          {
+            "node": "Sync HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync HubSpot": {
+      "main": [
+        [
+          {
+            "node": "After Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Sync": {
+      "main": [
+        [
+          {
+            "node": "HubSpot Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark HubSpot Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "__WF:Leads WF-08 error-handler__"
+  }
+}

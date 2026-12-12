@@ -1,0 +1,122 @@
+{
+  "name": "Leads WF-08 error-handler",
+  "nodes": [
+    {
+      "id": "699ed0d3-d09a-5b6a-ab7c-9d133abffb34",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "6dd75510-ecfa-505a-8e08-e24419b1c53d",
+      "name": "Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst e = $json.execution || {}; const t = $json.trigger || {}; const err = e.error || t.error || {};\nreturn [{ json: { workflow: ($json.workflow && $json.workflow.name) || 'unknown', exec_id: e.id ? String(e.id) : null,\n  url: e.url || null, node: e.lastNodeExecuted || (err.node && err.node.name) || null,\n  message: String(err.message || err.description || 'Unknown error').slice(0, 800) } }];\n"
+      }
+    },
+    {
+      "id": "2a99e923-183e-5436-b0df-07cf8016dac1",
+      "name": "Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_log_error($1, $2, $3, $4, $5::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow, $json.node, $json.message, $json.exec_id, JSON.stringify($json)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    },
+    {
+      "id": "64bb0a36-4f36-526a-8892-6dee849615ca",
+      "name": "Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_ALERT_CHAT_ID }}",
+        "text": "={{ '🚨 ' + $('Extract').item.json.workflow + ' failed\\nNode: ' + ($('Extract').item.json.node || '?') + '\\nError: ' + $('Extract').item.json.message + ($json.r.lead_id ? '\\nLead #' + $json.r.lead_id + ' is saved in Postgres; nothing is lost.' : '') + ($('Extract').item.json.url ? '\\n' + $('Extract').item.json.url : '') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED:Telegram Alerts__",
+          "name": "Telegram Alerts"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log": {
+      "main": [
+        [
+          {
+            "node": "Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

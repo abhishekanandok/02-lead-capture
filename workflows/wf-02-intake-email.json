@@ -1,0 +1,335 @@
+{
+  "name": "Leads WF-02 intake-email",
+  "nodes": [
+    {
+      "id": "98c06e11-99c8-58ed-9406-6e9bf44c7773",
+      "name": "Gmail: label 'leads'",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "__ENV:LEADS_GMAIL_LABEL_ID__"
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED:Gmail account__",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "37c74b37-f529-523b-b751-bec0091915ce",
+      "name": "Filter & Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\n// Skip automated mail: no-reply senders, bounces, bulk/list mail, auto-replies, and our own messages.\nconst ours = String($env.OUR_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst ourDomain = String($env.OUR_EMAIL_DOMAIN || '').toLowerCase().trim();\nconst base = a => a.replace(/\\+[^@]*@/, '@');\nreturn $input.all().map(i => {\n  const j = i.json;\n  const H = {};\n  const raw = j.headers || {};\n  for (const [k, v] of Object.entries(raw)) {\n    const val = String(Array.isArray(v) ? v[0] : v);\n    H[k.toLowerCase()] = val.replace(new RegExp('^' + k + ':\\\\s*', 'i'), '');\n  }\n  const fromObj = (j.from && j.from.value && j.from.value[0]) || {};\n  let fromAddr = String(fromObj.address || '').toLowerCase();\n  let fromName = fromObj.name || '';\n  if (!fromAddr && H.from) { const m = H.from.match(/<([^>]+)>/); fromAddr = (m ? m[1] : H.from).trim().toLowerCase(); fromName = H.from.replace(/<[^>]+>/, '').replace(/\"/g, '').trim(); }\n  const subject = j.subject || H.subject || '';\n  let text = String(j.text || '').replace(/\\r/g, '');\n  const cut = text.search(/\\n(On .{5,200}wrote:|-{2,}\\s*Original Message|From: .+\\n)/i);\n  if (cut > 0) text = text.slice(0, cut);\n  text = text.split('\\n').filter(l => !l.startsWith('>')).join('\\n').trim().slice(0, 4000);\n  const precedence = (H.precedence || '').toLowerCase();\n  const auto = (H['auto-submitted'] || 'no').toLowerCase();\n  let ignore = null;\n  if (!fromAddr) ignore = 'no sender';\n  else if (/(^|[._-])(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce[s]?|notifications?)([._+-]|@)/.test(fromAddr)) ignore = 'automated sender';\n  else if (ours.includes(base(fromAddr)) || ours.includes(fromAddr) || (ourDomain && fromAddr.endsWith('@' + ourDomain))) ignore = 'our own mail';\n  else if (H['list-unsubscribe'] || H['list-id']) ignore = 'newsletter / list mail';\n  else if (['bulk', 'list', 'junk'].includes(precedence)) ignore = 'bulk mail';\n  else if (auto !== 'no') ignore = 'auto-submitted';\n  else if (/^(out of office|automatic reply|auto[- ]?reply|undeliverable|delivery status)/i.test(subject)) ignore = 'auto-reply';\n  else if (!text) ignore = 'empty body';\n  const domain = fromAddr.split('@')[1] || '';\n  return { json: { ignore, from: fromAddr, subject, msg: {\n    channel: 'email', name: fromName, email: fromAddr, message: text, subject,\n    external_id: 'gmail:' + j.id, email_message_id: j.id, email_thread_id: j.threadId,\n    website: domain, received_at: new Date().toISOString(), raw: { from: fromAddr, subject } } } };\n});\n"
+      }
+    },
+    {
+      "id": "437040dc-54be-5a6d-b603-2116fcf72923",
+      "name": "Ignore?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f10b3e61-844c-5276-b5c9-5a83723a770a",
+              "leftValue": "={{ !!$json.ignore }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8e75cb2a-3581-5f21-8424-c32b4f71b5f1",
+      "name": "Log Ignored",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        -120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_log('intake-email', 'info', null, 'email ignored: ' || $1, $2::jsonb)",
+        "options": {
+          "queryReplacement": "={{ [$json.ignore, JSON.stringify({ from: $json.from, subject: $json.subject })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      }
+    },
+    {
+      "id": "21cafdd3-ce81-56ae-b56f-64eb4ae0b5c7",
+      "name": "Known Lead?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select leads.fn_lookup($1, null) as l",
+        "options": {
+          "queryReplacement": "={{ [$json.msg.email] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED:Clinic Postgres (app)__",
+          "name": "Clinic Postgres (app)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "0fdf1128-8cec-5552-b141-c683cb55fb5b",
+      "name": "Existing Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9311ad8b-d753-5c8b-9fe5-96816d133a1d",
+              "leftValue": "={{ !!$json.l.lead_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "90a31c3a-b6a4-5ac1-ba55-8d2d92b66c42",
+      "name": "Handle Reply",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        20
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-05 handle-lead-reply__",
+          "cachedResultName": "Leads WF-05 handle-lead-reply"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "msg": "={{ $('Filter & Normalize').item.json.msg }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "msg",
+              "displayName": "msg",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "77a35697-1c64-5b09-8107-5b108c05dead",
+      "name": "Process New Lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        180
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF:Leads WF-04 process-new-lead__",
+          "cachedResultName": "Leads WF-04 process-new-lead"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead": "={{ $('Filter & Normalize').item.json.msg }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead",
+              "displayName": "lead",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail: label 'leads'": {
+      "main": [
+        [
+          {
+            "node": "Filter & Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Normalize": {
+      "main": [
+        [
+          {
+            "node": "Ignore?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ignore?": {
+      "main": [
+        [
+          {
+            "node": "Log Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Known Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Lead?": {
+      "main": [
+        [
+          {
+            "node": "Existing Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing Lead?": {
+      "main": [
+        [
+          {
+            "node": "Handle Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process New Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "__WF:Leads WF-08 error-handler__"
+  }
+}
